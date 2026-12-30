@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>今日涨跌榜 · 股票盯盘</title>
+    <style>
+      :root {
+        --bg: #0e1116;
+        --panel: #161b22;
+        --line: #2b3340;
+        --text: #e6edf3;
+        --muted: #8b9bb0;
+        --up: #ef4444;
+        --down: #22c55e;
+        --accent: #3b82f6;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif; }
+      header {
+        display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+        padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+      }
+      .brand { font-size: 18px; font-weight: 650; }
+      .brand span { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 8px; }
+      nav { display: flex; gap: 8px; }
+      nav a {
+        color: var(--muted); text-decoration: none; font-size: 13px;
+        padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line);
+      }
+      nav a:hover { color: var(--text); border-color: #3d4a5c; }
+      nav a.active { color: #fff; background: var(--accent); border-color: var(--accent); }
+      .spacer { flex: 1; }
+      .meta { color: var(--muted); font-size: 12px; }
+      button {
+        background: transparent; color: var(--muted); border: 1px solid var(--line);
+        border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 13px;
+      }
+      button:hover { color: var(--text); }
+      button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+      .boards { display: flex; gap: 6px; flex-wrap: wrap; padding: 14px 20px 0; }
+      .boards button.active {
+        background: rgba(59,130,246,0.2); color: #93c5fd; border-color: rgba(59,130,246,0.45);
+      }
+      main {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+        padding: 14px 20px 28px; max-width: 1280px; margin: 0 auto;
+      }
+      @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+      .panel {
+        background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+        overflow: hidden; min-height: 320px;
+      }
+      .panel-h {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 12px 14px; border-bottom: 1px solid var(--line); font-weight: 650;
+      }
+      .panel-h .tag { font-size: 12px; font-weight: 500; color: var(--muted); }
+      .panel.up .panel-h { color: var(--up); }
+      .panel.down .panel-h { color: var(--down); }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+      th { color: var(--muted); font-weight: 500; font-size: 12px; background: rgba(0,0,0,0.15); }
+      th:nth-child(1), td:nth-child(1),
+      th:nth-child(2), td:nth-child(2) { text-align: left; }
+      tr:hover td { background: rgba(255,255,255,0.03); }
+      .rank { color: var(--muted); font-variant-numeric: tabular-nums; width: 36px; }
+      .rank.top { color: #fbbf24; font-weight: 700; }
+      .name { font-weight: 600; }
+      .code { color: var(--muted); font-size: 11px; margin-left: 6px; }
+      .up { color: var(--up); }
+      .down { color: var(--down); }
+      .flat { color: var(--muted); }
+      .num { font-variant-numeric: tabular-nums; }
+      .empty, .err {
+        padding: 48px 20px; text-align: center; color: var(--muted); line-height: 1.7;
+      }
+      .err { color: #f87171; }
+      .actions { display: flex; gap: 6px; justify-content: flex-end; }
+      .actions button { padding: 4px 8px; font-size: 12px; }
+      .flash { animation: tick 0.55s ease; }
+      @keyframes tick {
+        0% { background: rgba(59,130,246,0.22); }
+        100% { background: transparent; }
+      }
+      .toast {
+        position: fixed; right: 16px; bottom: 16px; z-index: 20;
+        background: #1f2937; border: 1px solid var(--line); color: var(--text);
+        padding: 10px 14px; border-radius: 10px; font-size: 13px;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.35); display: none;
+      }
+      .toast.show { display: block; }
+    </style>
+  <script src="/auth.js"></script>
+</head>
+  <body>
+    <header>
+      <div class="brand">今日涨跌榜<span id="board-label">沪深京 A 股</span></div>
+      <nav>
+        <a href="/">盯盘</a>
+        <a class="active" href="/rank.html">涨跌榜</a>
+        <a href="/trades.html">持仓盈亏</a>
+        <a href="/signals.html">策略信号</a>
+      </nav>
+      <div class="spacer"></div>
+      <div class="meta" id="status">加载中…</div>
+      <button type="button" class="primary" id="btn-refresh">刷新</button>
+    </header>
+    <div class="boards" id="boards"></div>
+    <main>
+      <section class="panel up">
+        <div class="panel-h">涨幅榜 <span class="tag">按涨跌幅 ↓</span></div>
+        <div id="gainers"><div class="empty">加载中…</div></div>
+      </section>
+      <section class="panel down">
+        <div class="panel-h">跌幅榜 <span class="tag">按涨跌幅 ↑</span></div>
+        <div id="losers"><div class="empty">加载中…</div></div>
+      </section>
+    </main>
+    <div class="toast" id="toast"></div>
+    <script>
+      const statusEl = document.getElementById("status");
+      const boardsEl = document.getElementById("boards");
+      const gainersEl = document.getElementById("gainers");
+      const losersEl = document.getElementById("losers");
+      const boardLabelEl = document.getElementById("board-label");
+      const toastEl = document.getElementById("toast");
+      let board = localStorage.getItem("stockwatch.rankBoard") || "a";
+      let boards = {};
+      let boardsKey = "";
+      let loading = false;
+      let hasData = false;
+
+      function cls(pct) {
+        if (pct == null) return "flat";
+        if (pct > 0) return "up";
+        if (pct < 0) return "down";
+        return "flat";
+      }
+      function fmt(n, d = 2) {
+        if (n == null || Number.isNaN(n)) return "--";
+        return Number(n).toFixed(d);
+      }
+      function signed(n, d = 2) {
+        if (n == null || Number.isNaN(n)) return "--";
+        const v = Number(n);
+        return (v > 0 ? "+" : "") + v.toFixed(d);
+      }
+      function toast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("show");
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => toastEl.classList.remove("show"), 2200);
+      }
+      function setText(el, text, flash) {
+        if (!el) return;
+        const next = text == null ? "" : String(text);
+        if (el.textContent === next) return;
+        el.textContent = next;
+        if (flash) {
+          el.classList.remove("flash");
+          void el.offsetWidth;
+          el.classList.add("flash");
+        }
+      }
+      function setCls(el, base, extra) {
+        if (!el) return;
+        el.className = base + (extra ? " " + extra : "");
+      }
+
+      function renderBoards() {
+        const keys = Object.keys(boards);
+        const key = keys.join("|") + "@" + board;
+        if (key === boardsKey) {
+          boardsEl.querySelectorAll("button[data-board]").forEach((btn) => {
+            btn.classList.toggle("active", btn.dataset.board === board);
+          });
+          return;
+        }
+        boardsKey = key;
+        if (!keys.length) return;
+        boardsEl.innerHTML = keys.map((k) => {
+          const active = k === board ? "active" : "";
+          return `<button type="button" class="${active}" data-board="${k}">${boards[k]}</button>`;
+        }).join("");
+      }
+
+      function ensureTable(root) {
+        let table = root.querySelector("table.rank-table");
+        if (table) return table.querySelector("tbody");
+        root.innerHTML = `<table class="rank-table">
+          <thead>
+            <tr>
+              <th>#</th><th>名称</th><th>最新</th><th>涨跌幅</th><th>涨跌额</th><th>成交额</th><th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>`;
+        return root.querySelector("tbody");
+      }
+
+      function patchList(root, list) {
+        if (!list || !list.length) {
+          root.innerHTML = `<div class="empty">暂无数据（休市或接口暂不可用）</div>`;
+          return;
+        }
+        const tbody = ensureTable(root);
+        const rows = [...tbody.querySelectorAll("tr")];
+        list.forEach((s, i) => {
+          let tr = rows[i];
+          const c = cls(s.change_pct);
+          const rankCls = i < 3 ? "rank top" : "rank";
+          if (!tr || tr.dataset.symbol !== s.symbol) {
+            tr = document.createElement("tr");
+            tr.dataset.symbol = s.symbol;
+            tr.innerHTML = `
+              <td class="${rankCls}" data-k="rank"></td>
+              <td>
+                <span class="name" data-k="name"></span>
+                <span class="code" data-k="code"></span>
+              </td>
+              <td class="num" data-k="price"></td>
+              <td class="num" data-k="pct"></td>
+              <td class="num" data-k="amt"></td>
+              <td class="num" data-k="turnover"></td>
+              <td>
+                <div class="actions">
+                  <button type="button" data-add="${s.symbol}" title="加入盯盘">+盯盘</button>
+                </div>
+              </td>`;
+            if (rows[i]) tbody.replaceChild(tr, rows[i]);
+            else tbody.appendChild(tr);
+          } else {
+            tr.dataset.symbol = s.symbol;
+            const btn = tr.querySelector("button[data-add]");
+            if (btn) btn.dataset.add = s.symbol;
+          }
+          setCls(tr.querySelector('[data-k="rank"]'), rankCls);
+          setText(tr.querySelector('[data-k="rank"]'), String(i + 1));
+          setText(tr.querySelector('[data-k="name"]'), s.name || "--");
+          setText(tr.querySelector('[data-k="code"]'), `${s.market || ""}${s.code || ""}`);
+          setText(tr.querySelector('[data-k="price"]'), fmt(s.price), true);
+          const pctEl = tr.querySelector('[data-k="pct"]');
+          setCls(pctEl, "num", c);
+          setText(pctEl, `${signed(s.change_pct)}%`, true);
+          const amtEl = tr.querySelector('[data-k="amt"]');
+          setCls(amtEl, "num", c);
+          setText(amtEl, signed(s.change_amt), true);
+          setText(tr.querySelector('[data-k="turnover"]'), s.amount_label || "--");
+        });
+        while (tbody.children.length > list.length) {
+          tbody.removeChild(tbody.lastElementChild);
+        }
+      }
+
+      async function addWatch(symbol) {
+        try {
+          const res = await fetch("/api/stocks", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ symbol }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "添加失败");
+          toast(`已加入盯盘：${data.stock?.name || symbol}`);
+        } catch (e) {
+          toast(String(e.message || e));
+        }
+      }
+
+      async function load({ silent = false } = {}) {
+        if (loading) return;
+        loading = true;
+        if (!silent && !hasData) statusEl.textContent = "加载中…";
+        try {
+          const res = await fetch(`/api/rankings/today?board=${encodeURIComponent(board)}&limit=30`);
+          const data = await res.json();
+          if (!res.ok || data.ok === false) throw new Error(data.error || "加载失败");
+          boards = data.boards || boards;
+          board = data.board || board;
+          boardLabelEl.textContent = data.board_label || "";
+          localStorage.setItem("stockwatch.rankBoard", board);
+          renderBoards();
+          patchList(gainersEl, data.gainers);
+          patchList(losersEl, data.losers);
+          hasData = true;
+          statusEl.textContent = `${data.time || ""} · ${data.note || ""}`;
+        } catch (e) {
+          const msg = String(e.message || e);
+          statusEl.textContent = silent && hasData ? statusEl.textContent : "加载失败";
+          if (!hasData) {
+            gainersEl.innerHTML = `<div class="err">${msg}</div>`;
+            losersEl.innerHTML = `<div class="err">${msg}</div>`;
+          } else if (!silent) {
+            toast(msg);
+          }
+        } finally {
+          loading = false;
+        }
+      }
+
+      boardsEl.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-board]");
+        if (!btn) return;
+        board = btn.dataset.board;
+        hasData = false;
+        boardsKey = "";
+        load({ silent: false });
+      });
+      document.getElementById("btn-refresh").addEventListener("click", () => load({ silent: false }));
+      document.body.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-add]");
+        if (!btn) return;
+        addWatch(btn.dataset.add);
+      });
+
+      load({ silent: false });
+      setInterval(() => load({ silent: true }), 60_000);
+    </script>
+  </body>
+</html>

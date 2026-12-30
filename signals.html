@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>策略信号 · 股票盯盘</title>
+<style>
+  :root{--bg:#0e1116;--panel:#161b22;--line:#2b3340;--text:#e6edf3;--muted:#8b9bb0;
+        --up:#ef4444;--down:#22c55e;--accent:#3b82f6;--warn:#fbbf24}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font-family:"Segoe UI","PingFang SC","Noto Sans SC",sans-serif}
+  header{display:flex;gap:16px;align-items:center;flex-wrap:wrap;
+         padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+  .brand{font-size:18px;font-weight:650}
+  nav a{color:var(--muted);text-decoration:none;font-size:13px;padding:7px 12px;
+        border-radius:8px;border:1px solid var(--line);margin-right:8px}
+  nav a.active{color:#fff;background:var(--accent);border-color:var(--accent)}
+  main{max-width:1100px;margin:0 auto;padding:20px}
+  .sim{padding:10px 14px;border:1px solid rgba(251,191,36,.4);border-radius:8px;
+       background:rgba(251,191,36,.08);color:var(--warn);font-size:13px;margin-bottom:16px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:20px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+  .card .k{color:var(--muted);font-size:12px}.card .v{font-size:20px;margin-top:4px;
+       font-variant-numeric:tabular-nums}
+  table{width:100%;border-collapse:collapse;background:var(--panel);
+        border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  th,td{padding:10px 12px;text-align:right;border-bottom:1px solid var(--line);
+        font-variant-numeric:tabular-nums;font-size:14px}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  .badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;
+         border:1px solid var(--line)}
+  .oversold{color:#34d399;border-color:rgba(52,211,153,.4)}
+  .overbought{color:#f87171;border-color:rgba(248,113,113,.4)}
+  .golden_cross{color:var(--up)} .death_cross{color:var(--down)}
+  .neutral,.insufficient{color:var(--muted)}
+  h2{font-size:16px;margin:24px 0 10px}
+  .muted{color:var(--muted);font-size:12px}
+  button{background:var(--accent);color:#fff;border:0;border-radius:8px;
+         padding:8px 14px;cursor:pointer}
+</style>
+<script src="/auth.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">股票盯盘</div>
+  <nav>
+    <a href="/">盯盘</a><a href="/rank.html">涨跌榜</a>
+    <a href="/trades.html">持仓盈亏</a><a href="/signals.html" class="active">策略信号</a>
+  </nav>
+  <button id="run">立即跑一次信号（模拟）</button>
+  <span class="muted" id="msg"></span>
+</header>
+<main>
+  <div class="sim">信号虚拟账户为<b>模拟成交</b>，不连接券商、不下真实单。规则：RSI14≤30 超卖买入（单票≤初始资金50%，A股整手）；RSI14≥70 / MA5下穿MA20 / 浮亏≤-8% 卖出；含佣金、印花税与滑点。</div>
+  <div class="cards" id="summary"></div>
+  <h2>自选股信号</h2>
+  <table><thead><tr>
+    <th>股票</th><th>日期</th><th>现价</th><th>RSI14</th><th>MA5</th><th>MA20</th><th>MA60</th><th>信号</th>
+  </tr></thead><tbody id="signals"><tr><td colspan="8" class="muted">加载中…</td></tr></tbody></table>
+  <h2>虚拟持仓</h2>
+  <table><thead><tr>
+    <th>股票</th><th>股数</th><th>成本</th><th>现价</th><th>市值</th><th>浮盈</th><th>浮盈%</th>
+  </tr></thead><tbody id="positions"></tbody></table>
+  <h2>模拟成交记录</h2>
+  <table><thead><tr>
+    <th>日期</th><th>股票</th><th>方向</th><th>股数</th><th>成交价</th><th>费用</th><th>原因</th>
+  </tr></thead><tbody id="trades"></tbody></table>
+</main>
+<script>
+const fmt=(v,d=2)=>v==null?"—":Number(v).toFixed(d);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function load(){
+  const [sig,pf]=await Promise.all([
+    fetch("/api/signals").then(r=>r.json()),
+    fetch("/api/signals/portfolio").then(r=>r.json())]);
+  document.getElementById("signals").innerHTML=(sig.signals||[]).map(s=>`<tr>
+    <td>${esc(s.name||s.symbol)} <span class="muted">${esc(s.symbol)}</span></td>
+    <td>${esc(s.date)}</td><td>${fmt(s.price,3)}</td><td>${fmt(s.rsi14,1)}</td>
+    <td>${fmt(s.ma5,3)}</td><td>${fmt(s.ma20,3)}</td><td>${fmt(s.ma60,3)}</td>
+    <td><span class="badge ${esc(s.signal)}">${esc(s.signal_zh)}</span></td></tr>`).join("")
+    ||'<tr><td colspan="8" class="muted">暂无自选股</td></tr>';
+  const cards=[["初始资金",pf.initial_cash],["现金",pf.cash],["持仓市值",pf.market_value],
+    ["总资产",pf.equity],["浮动盈亏",pf.unrealized_pnl],["已实现盈亏",pf.realized_pnl],
+    ["总盈亏",pf.total_pnl],["总盈亏%",pf.total_pnl_pct]];
+  document.getElementById("summary").innerHTML=cards.map(([k,v])=>
+    `<div class="card"><div class="k">${k}（模拟）</div><div class="v">${fmt(v)}</div></div>`).join("");
+  document.getElementById("positions").innerHTML=(pf.positions||[]).map(p=>`<tr>
+    <td>${esc(p.name||p.symbol)}</td><td>${fmt(p.quantity,0)}</td><td>${fmt(p.avg_cost,3)}</td>
+    <td>${fmt(p.current_price,3)}</td><td>${fmt(p.market_value)}</td>
+    <td>${fmt(p.unrealized_pnl)}</td><td>${fmt(p.unrealized_pct)}</td></tr>`).join("")
+    ||'<tr><td colspan="7" class="muted">空仓，等待超卖信号</td></tr>';
+  document.getElementById("trades").innerHTML=(pf.trades||[]).map(t=>`<tr>
+    <td>${esc(t.signal_date)}</td><td>${esc(t.name||t.symbol)}</td>
+    <td>${t.side==="buy"?"买入":"卖出"}</td><td>${fmt(t.quantity,0)}</td>
+    <td>${fmt(t.price,3)}</td><td>${fmt(t.fee)}</td><td>${esc(t.reason)}</td></tr>`).join("")
+    ||'<tr><td colspan="7" class="muted">暂无模拟成交</td></tr>';
+}
+document.getElementById("run").onclick=async()=>{
+  const r=await fetch("/api/signals/run",{method:"POST"}).then(x=>x.json());
+  document.getElementById("msg").textContent=
+    r.executed&&r.executed.length?`新成交 ${r.executed.length} 笔（模拟）`:"无新信号成交";
+  load();
+};
+load(); setInterval(load,60000);
+</script>
+</body>
+</html>

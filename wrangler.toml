@@ -1,0 +1,19 @@
+# stock-watch Cloudflare 版 — Pages + Functions + D1
+# 部署: wrangler pages deploy . --project-name=stock-watch
+# (控制台拖拽 zip 不支持 Functions，必须用 wrangler 或 Git 集成，见 README)
+name = "stock-watch"
+pages_build_output_dir = "."
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "stock-watch-db"
+database_id = "5d59fd96-5968-492d-a59a-aa4c28b32d79" # wrangler d1 create stock-watch-db 后填入
+
+[vars]
+SIGNAL_INITIAL_CASH = "10000"
+# ON_DEMAND_REFRESH = "0"  # 取消注释则关闭打开页面时按需刷新（只靠 Cron Worker 采集）
+
+# 密钥不要写在这里。用 wrangler pages secret put 设置:
+#   STOCK_WATCH_AGENT_TOKEN  Agent 只读接口 token（不设则 /api/agent/* 返回 503 禁用）
+#   ADMIN_TOKEN              写操作保护 token（公网部署强烈建议设置，见 README）

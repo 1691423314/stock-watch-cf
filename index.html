@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>股票盯盘</title>
+    <script src="/vendor/chart.umd.min.js"></script>
+    <script>window.Chart||document.write('<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"><\/script>')</script>
+    <style>
+      :root {
+        --bg: #0e1116;
+        --panel: #161b22;
+        --line: #2b3340;
+        --text: #e6edf3;
+        --muted: #8b9bb0;
+        --up: #ef4444;
+        --down: #22c55e;
+        --accent: #3b82f6;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif; }
+      body { display: flex; flex-direction: column; }
+      header {
+        display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+        padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+      }
+      .brand { font-size: 18px; font-weight: 650; letter-spacing: 0.02em; }
+      .brand span { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 8px; }
+      nav.topnav { display: flex; gap: 8px; }
+      nav.topnav a {
+        color: var(--muted); text-decoration: none; font-size: 13px;
+        padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line);
+      }
+      nav.topnav a:hover { color: var(--text); border-color: #3d4a5c; }
+      nav.topnav a.active { color: #fff; background: var(--accent); border-color: var(--accent); }
+      form.add { display: flex; gap: 8px; flex: 1; min-width: 280px; }
+      input[type="text"] {
+        flex: 1; min-width: 0; background: #0e1116; color: var(--text);
+        border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; font-size: 14px;
+      }
+      button {
+        background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+        padding: 9px 14px; cursor: pointer; font-size: 14px;
+      }
+      button.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+      button.danger { background: transparent; color: #f87171; border: 1px solid #3a2020; }
+      .hint { color: var(--muted); font-size: 12px; }
+      .layout { flex: 1; display: grid; grid-template-columns: 360px 1fr; min-height: 0; }
+      @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+      .list { border-right: 1px solid var(--line); overflow: auto; }
+      .card {
+        padding: 12px 14px; border-bottom: 1px solid var(--line); cursor: pointer;
+        display: grid; grid-template-columns: auto 1fr auto; gap: 10px 12px; align-items: center;
+      }
+      .card:hover, .card.active { background: #1c2330; }
+      .card-del {
+        width: 30px; height: 30px; padding: 0; border-radius: 8px;
+        background: transparent; color: #94a3b8; border: 1px solid var(--line);
+        font-size: 14px; line-height: 1; flex-shrink: 0;
+      }
+      .card-del:hover { color: #f87171; border-color: #7f1d1d; background: rgba(248,113,113,0.08); }
+      .name { font-weight: 600; }
+      .code { color: var(--muted); font-size: 12px; margin-left: 6px; }
+      .px { font-variant-numeric: tabular-nums; font-size: 20px; text-align: right; }
+      .chg { font-variant-numeric: tabular-nums; font-size: 13px; text-align: right; }
+      .up { color: var(--up); }
+      .down { color: var(--down); }
+      .flat { color: var(--muted); }
+      .meta { color: var(--muted); font-size: 12px; }
+      .hist-badge {
+        display: inline-flex; align-items: center; gap: 5px;
+        padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+        border: 1px solid var(--line); margin-top: 4px;
+      }
+      .hist-badge.none { color: #94a3b8; background: rgba(148,163,184,0.08); }
+      .hist-badge.fetching { color: #fbbf24; border-color: rgba(251,191,36,0.35); background: rgba(251,191,36,0.08); }
+      .hist-badge.done { color: #34d399; border-color: rgba(52,211,153,0.35); background: rgba(52,211,153,0.08); }
+      .hist-badge.error { color: #f87171; border-color: rgba(248,113,113,0.35); background: rgba(248,113,113,0.08); }
+      .hist-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+      .hist-badge.fetching::before { animation: blink 1s ease infinite; }
+      @keyframes blink { 50% { opacity: 0.3; } }
+      .chart-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+      button.fetch { background: #2563eb; }
+      button.fetch:disabled { opacity: 0.55; cursor: not-allowed; }
+      select.days {
+        background: #0e1116; color: var(--text); border: 1px solid var(--line);
+        border-radius: 8px; padding: 8px 10px; font-size: 13px;
+      }
+      .history-panel {
+        margin-top: 10px; padding: 10px 12px; border-radius: 8px;
+        background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.2);
+        font-size: 12px; color: var(--muted); line-height: 1.6;
+      }
+      .hist-low {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+        margin-top: 4px; font-size: 12px;
+      }
+      .hist-low .lo { color: #fbbf24; }
+      .hist-low .hi { color: #f87171; }
+      .hist-low strong { font-variant-numeric: tabular-nums; font-weight: 650; }
+      .low-panel {
+        margin-top: 10px; padding: 12px; border-radius: 8px;
+        background: rgba(251,191,36,0.07); border: 1px solid rgba(251,191,36,0.22);
+      }
+      .low-panel-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        margin-bottom: 10px; font-size: 13px; color: var(--text); font-weight: 600;
+      }
+      .low-ranges { display: flex; gap: 6px; flex-wrap: wrap; }
+      .low-ranges button {
+        background: transparent; color: var(--muted); border: 1px solid var(--line);
+        border-radius: 999px; padding: 5px 10px; font-size: 12px;
+      }
+      .low-ranges button.active {
+        background: rgba(251,191,36,0.18); color: #fbbf24; border-color: rgba(251,191,36,0.45);
+      }
+      .low-grid {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px;
+      }
+      .low-cell {
+        padding: 8px 10px; border-radius: 8px; background: rgba(0,0,0,0.22);
+        border: 1px solid var(--line);
+      }
+      .low-cell.active { border-color: rgba(251,191,36,0.5); }
+      .low-cell .k { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+      .low-cell .pair { display: grid; gap: 4px; }
+      .low-cell .row { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+      .low-cell .tag { font-size: 11px; color: var(--muted); }
+      .low-cell .lo { color: #fbbf24; font-weight: 650; font-variant-numeric: tabular-nums; }
+      .low-cell .hi { color: #f87171; font-weight: 650; font-variant-numeric: tabular-nums; }
+      .low-cell .t { font-size: 11px; color: var(--muted); margin-top: 2px; }
+      .profile-panel {
+        margin-top: 12px; padding: 12px; border-radius: 8px;
+        background: rgba(96,165,250,0.07); border: 1px solid rgba(96,165,250,0.22);
+      }
+      .profile-panel h4 {
+        margin: 0 0 10px; font-size: 13px; font-weight: 650; color: var(--text);
+        display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      }
+      .profile-grid {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px;
+        margin-bottom: 12px;
+      }
+      .profile-cell {
+        padding: 8px 10px; border-radius: 8px; background: rgba(0,0,0,0.22); border: 1px solid var(--line);
+      }
+      .profile-cell .k { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+      .profile-cell .v { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+      .profile-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 12px; }
+      .profile-table th, .profile-table td {
+        border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: right;
+      }
+      .profile-table th:first-child, .profile-table td:first-child { text-align: left; }
+      .profile-table th { color: var(--muted); font-weight: 500; }
+      .news-list { display: grid; gap: 8px; }
+      .news-item {
+        display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px;
+        background: rgba(0,0,0,0.18); border: 1px solid var(--line); text-decoration: none; color: inherit;
+      }
+      .news-item:hover { border-color: rgba(96,165,250,0.45); }
+      .news-item .nt { font-size: 13px; line-height: 1.4; }
+      .news-item .nm { font-size: 11px; color: var(--muted); }
+      .profile-note { font-size: 11px; color: var(--muted); margin-top: 8px; }
+      .daily-panel {
+        margin-top: 12px; padding: 12px; border-radius: 8px;
+        background: rgba(34,211,238,0.06); border: 1px solid rgba(34,211,238,0.22);
+      }
+      .daily-panel h4 {
+        margin: 0 0 10px; font-size: 13px; font-weight: 650; color: var(--text);
+        display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      }
+      .daily-ranges { display: flex; gap: 6px; flex-wrap: wrap; }
+      .daily-ranges button {
+        background: transparent; color: var(--muted); border: 1px solid var(--line);
+        border-radius: 999px; padding: 5px 10px; font-size: 12px;
+      }
+      .daily-ranges button.active {
+        background: rgba(34,211,238,0.18); color: #67e8f9; border-color: rgba(34,211,238,0.45);
+      }
+      .daily-summary { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+      .daily-summary .up { color: var(--up); }
+      .daily-summary .down { color: var(--down); }
+      .daily-wrap {
+        max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 8px;
+      }
+      .daily-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      .daily-table th, .daily-table td {
+        padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: right;
+        font-variant-numeric: tabular-nums; white-space: nowrap;
+      }
+      .daily-table th {
+        position: sticky; top: 0; background: #141a22; color: var(--muted); font-weight: 500; z-index: 1;
+      }
+      .daily-table th:first-child, .daily-table td:first-child,
+      .daily-table th:nth-child(2), .daily-table td:nth-child(2) { text-align: left; }
+      .daily-table tr:hover td { background: rgba(255,255,255,0.03); }
+      .chart-wrap { padding: 16px 20px; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+      .chart-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+      .ranges { display: flex; gap: 6px; }
+      .ranges button.active { background: var(--accent); color: #fff; }
+      .chart-box { flex: 0 0 auto; height: min(52vh, 480px); min-height: 280px; position: relative; margin-top: 12px; }
+      .chart-box canvas { cursor: crosshair; }
+      .profile-root { margin-top: 16px; padding-bottom: 24px; }
+      .empty { color: var(--muted); padding: 48px 24px; text-align: center; line-height: 1.7; }
+      .err { color: #f87171; font-size: 13px; }
+      .flash { animation: tick 0.55s ease; }
+      @keyframes tick {
+        0% { background: rgba(59,130,246,0.18); }
+        100% { background: transparent; }
+      }
+    </style>
+  <script src="/auth.js"></script>
+</head>
+  <body>
+    <header>
+      <div class="brand">股票盯盘<span>每 60 秒记录一次价格，随时回看</span></div>
+      <nav class="topnav">
+        <a class="active" href="/">盯盘</a>
+        <a href="/rank.html">涨跌榜</a>
+        <a href="/trades.html">持仓盈亏</a>
+        <a href="/signals.html">策略信号</a>
+      </nav>
+      <form class="add" id="add-form">
+        <input id="symbol" type="text" placeholder="输入代码：600519 / 000001 / 00700 / AAPL" autocomplete="off" />
+        <button type="submit">开始记录</button>
+      </form>
+      <div class="hint" id="status"></div>
+    </header>
+    <div class="layout">
+      <aside class="list" id="list">
+        <div class="empty">还没有股票。在上方输入代码后点「开始记录」。</div>
+      </aside>
+      <section class="chart-wrap">
+        <div class="chart-head">
+          <div>
+            <div id="title">选择左侧一只股票</div>
+            <div class="meta" id="subtitle"></div>
+          </div>
+          <div>
+            <div class="ranges" id="ranges">
+              <button type="button" class="ghost" data-h="6">6小时</button>
+              <button type="button" class="ghost active" data-h="24">1天</button>
+              <button type="button" class="ghost" data-h="168">7天</button>
+              <button type="button" class="ghost" data-h="720">30天</button>
+              <button type="button" class="ghost" data-h="2160">90天</button>
+              <button type="button" class="ghost" data-h="8760">1年</button>
+              <button type="button" class="ghost" data-h="26280">3年</button>
+              <button type="button" class="ghost" data-h="87600">全部</button>
+            </div>
+          </div>
+        </div>
+        <div class="chart-box"><canvas id="chart"></canvas></div>
+        <div id="daily-root"></div>
+        <div class="profile-root" id="profile-root"></div>
+      </section>
+    </div>
+    <script>
+      const listEl = document.getElementById("list");
+      const statusEl = document.getElementById("status");
+      const titleEl = document.getElementById("title");
+      const subtitleEl = document.getElementById("subtitle");
+      let selected = null;
+      let hours = 24;
+      let chart;
+      let stocks = [];
+      let lowWindow = localStorage.getItem("stockwatch.lowWindow") || "1y";
+      let dailyDays = Number(localStorage.getItem("stockwatch.dailyDays") || 22);
+      const LOW_ORDER = ["1m", "6m", "1y", "3y", "5y", "all"];
+      const DAILY_RANGES = [
+        { days: 10, label: "近10日" },
+        { days: 22, label: "近1月" },
+        { days: 66, label: "近3月" },
+        { days: 132, label: "近半年" },
+        { days: 250, label: "近1年" },
+      ];
+      if (![10, 22, 66, 132, 250].includes(dailyDays)) dailyDays = 22;
+
+      // 十字准星：跟随最近点画竖线 + 横线
+      const crosshairPlugin = {
+        id: "crosshair",
+        afterDraw(c) {
+          const tip = c.tooltip;
+          if (!tip || !tip.getActiveElements().length) return;
+          const { ctx, chartArea } = c;
+          const active = tip.getActiveElements()[0];
+          const meta = c.getDatasetMeta(active.datasetIndex);
+          const pt = meta.data[active.index];
+          if (!pt || chartArea.bottom <= chartArea.top) return;
+          const x = pt.x;
+          const y = pt.y;
+          ctx.save();
+          ctx.beginPath();
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = "rgba(226, 232, 240, 0.55)";
+          ctx.moveTo(x, chartArea.top);
+          ctx.lineTo(x, chartArea.bottom);
+          ctx.moveTo(chartArea.left, y);
+          ctx.lineTo(chartArea.right, y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.arc(x, y, 4, 0, Math.PI * 2);
+          ctx.fillStyle = "#3b82f6";
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = "#e6edf3";
+          ctx.stroke();
+          ctx.restore();
+        },
+      };
+      if (window.Chart && !Chart.registry.plugins.get("crosshair")) {
+        Chart.register(crosshairPlugin);
+      }
+
+      function cls(pct) {
+        if (pct == null) return "flat";
+        if (pct > 0) return "up";
+        if (pct < 0) return "down";
+        return "flat";
+      }
+      function fmt(n, d = 2) {
+        if (n == null || Number.isNaN(n)) return "--";
+        return Number(n).toFixed(d);
+      }
+      function signed(n, d = 2) {
+        if (n == null || Number.isNaN(n)) return "--";
+        const v = Number(n);
+        return (v > 0 ? "+" : "") + v.toFixed(d);
+      }
+
+      function dayChangeText(s) {
+        const amt = s?.change_amt;
+        const pct = s?.change_pct;
+        if (amt == null && pct == null) return { text: "较前一日 --", cls: "flat" };
+        const c = cls(pct != null ? pct : amt);
+        let dir = "平";
+        if ((pct != null && pct > 0) || (pct == null && amt > 0)) dir = "涨";
+        if ((pct != null && pct < 0) || (pct == null && amt < 0)) dir = "跌";
+        const absAmt = amt == null ? "--" : Math.abs(Number(amt)).toFixed(3);
+        const pctTxt = pct == null ? "--" : `${signed(pct)}%`;
+        const prev = s?.prev_close == null ? "" : `（前收 ${fmt(s.prev_close)}）`;
+        if (dir === "平") return { text: `较前一日 平盘 ${pctTxt}${prev}`, cls: c };
+        return { text: `较前一日 ${dir} ${absAmt} / ${pctTxt}${prev}`, cls: c };
+      }
+
+      function getLow(s, key = lowWindow) {
+        const map = s?.hist_lows || {};
+        return map[key] || null;
+      }
+
+      function histLowHtml(s) {
+        const L = getLow(s) || {
+          label: "区间",
+          price: s?.hist_low,
+          at: s?.hist_low_at,
+          high: s?.hist_high,
+          high_at: s?.hist_high_at,
+        };
+        const label = L.label || "区间";
+        const lo = L.price == null ? "--" : fmt(L.price);
+        const hi = L.high == null ? "--" : fmt(L.high);
+        return `<div class="hist-low">
+          <span class="lo">${label}低 <strong>${lo}</strong></span>
+          <span class="hi">${label}高 <strong>${hi}</strong></span>
+        </div>`;
+      }
+
+      function lowPanelHtml(s) {
+        const map = s?.hist_lows || {};
+        const pills = LOW_ORDER.map((k) => {
+          const L = map[k];
+          if (!L) return "";
+          return `<button type="button" class="${k === lowWindow ? "active" : ""}" data-low="${k}">${L.label}</button>`;
+        }).join("");
+        const cells = LOW_ORDER.map((k) => {
+          const L = map[k];
+          if (!L) return "";
+          return `<div class="low-cell ${k === lowWindow ? "active" : ""}" data-low="${k}">
+            <div class="k">${L.label}</div>
+            <div class="pair">
+              <div class="row"><span class="tag">最低</span><span class="lo">${fmt(L.price)}</span></div>
+              <div class="t">${L.at || "—"}</div>
+              <div class="row"><span class="tag">最高</span><span class="hi">${fmt(L.high)}</span></div>
+              <div class="t">${L.high_at || "—"}</div>
+            </div>
+          </div>`;
+        }).join("");
+        const cur = getLow(s);
+        const hint = cur
+          ? `当前筛选：${cur.label}
+             最低 <strong style="color:#fbbf24">${fmt(cur.price)}</strong>${cur.at ? " @ " + cur.at : ""}
+             · 最高 <strong style="color:#f87171">${fmt(cur.high)}</strong>${cur.high_at ? " @ " + cur.high_at : ""}`
+          : "当前筛选暂无数据，请先拉取更长日线";
+        return `<div class="low-panel" id="low-panel">
+          <div class="low-panel-head">
+            <span>区间最低 / 最高</span>
+            <div class="low-ranges" id="low-ranges">${pills}</div>
+          </div>
+          <div class="meta" style="margin-bottom:8px">${hint}</div>
+          <div class="low-grid">${cells}</div>
+        </div>`;
+      }
+
+      function historyBadge(h) {
+        if (!h) return '<span class="hist-badge none">未拉取</span>';
+        const cls = h.status || "none";
+        const label = h.label || "未拉取";
+        return `<span class="hist-badge ${cls}">${label}</span>`;
+      }
+
+      function historyPanel(h, totalPoints) {
+        if (!h) return "";
+        const lines = [];
+        lines.push(`<strong>历史数据</strong>：${h.label}`);
+        if (h.fetched_at) lines.push(`拉取时间 ${h.fetched_at}`);
+        if (h.bars) lines.push(`日 K ${h.bars} 根`);
+        lines.push(`总记录 ${totalPoints || h.points || 0} 条`);
+        if (h.message) lines.push(h.message);
+        return `<div class="history-panel">${lines.join(" · ")}</div>`;
+      }
+
+      function bindLowControls() {
+        document.querySelectorAll("[data-low]").forEach((el) => {
+          el.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const key = el.dataset.low;
+            if (!key || key === lowWindow) return;
+            lowWindow = key;
+            localStorage.setItem("stockwatch.lowWindow", lowWindow);
+            renderList({ soft: false });
+            loadHistory();
+          });
+        });
+      }
+
+      function setText(el, text, flash) {
+        if (!el) return;
+        const next = text == null ? "" : String(text);
+        if (el.textContent === next) return;
+        el.textContent = next;
+        if (flash) {
+          el.classList.remove("flash");
+          void el.offsetWidth;
+          el.classList.add("flash");
+        }
+      }
+
+      function updateSelectedHeader() {
+        const s = stocks.find((x) => x.symbol === selected);
+        if (!s) return;
+        titleEl.textContent = `${s.name}  ${s.market}${s.code}`;
+        const day = dayChangeText(s);
+        // 静默轮询时就地更新「较前一日」文案，避免整块重绘
+        let dayEl = subtitleEl.querySelector("[data-daychg]");
+        if (!dayEl) {
+          const html = subtitleEl.innerHTML;
+          if (html.includes("最新")) {
+            // 首次结构可能无标记，下次切股会重建
+          }
+        } else {
+          dayEl.className = day.cls;
+          dayEl.textContent = day.text;
+        }
+        const priceEl = subtitleEl.querySelector("[data-lastpx]");
+        if (priceEl) {
+          priceEl.className = cls(s.change_pct);
+          priceEl.textContent = fmt(s.price);
+        }
+      }
+
+      async function loadStocks({ silent = false, reloadDetail = false } = {}) {
+        const r = await fetch("/api/stocks");
+        const data = await r.json();
+        const prevSelected = selected;
+        stocks = data.stocks || [];
+        statusEl.textContent = "最近刷新 " + (data.time || "");
+        if (selected && !stocks.find((s) => s.symbol === selected)) selected = null;
+        if (!selected && stocks[0]) selected = stocks[0].symbol;
+        const selectionChanged = selected !== prevSelected;
+        renderList({ soft: silent && !selectionChanged });
+        if (!selected) return;
+        if (!silent || selectionChanged || reloadDetail) {
+          await loadHistory();
+        } else {
+          updateSelectedHeader();
+        }
+      }
+
+      async function deleteStock(symbol) {
+        const s = stocks.find((x) => x.symbol === symbol);
+        const name = s ? `${s.name || s.code}` : symbol;
+        if (!confirm(`删除「${name}」及其全部历史记录？`)) return;
+        await fetch("/api/stocks/" + encodeURIComponent(symbol), { method: "DELETE" });
+        if (selected === symbol) selected = null;
+        await loadStocks({ silent: false, reloadDetail: true });
+      }
+
+      function renderList({ soft = false } = {}) {
+        if (!stocks.length) {
+          listEl.innerHTML = '<div class="empty">还没有股票。在上方输入代码后点「开始记录」。</div>';
+          return;
+        }
+
+        const scrollTop = listEl.scrollTop;
+
+        if (soft) {
+          const cards = [...listEl.querySelectorAll(".card")];
+          const map = new Map(cards.map((el) => [el.dataset.symbol, el]));
+          const canSoft =
+            map.size === stocks.length &&
+            stocks.every((s) => map.has(s.symbol)) &&
+            cards.every((el) => el.querySelector('[data-k="daychg"]'));
+          if (canSoft) {
+            const sameOrder = stocks.every((s, i) => cards[i]?.dataset.symbol === s.symbol);
+            if (sameOrder) {
+              // 只就地更新文字，不动 DOM 结构，避免滚动条跳回顶部
+              stocks.forEach((s, i) => patchCard(cards[i], s));
+              return;
+            }
+            stocks.forEach((s) => {
+              const el = map.get(s.symbol);
+              patchCard(el, s);
+              listEl.appendChild(el);
+            });
+            listEl.scrollTop = scrollTop;
+            return;
+          }
+        }
+
+        listEl.innerHTML = stocks.map((s) => cardHtml(s)).join("");
+        bindListEvents();
+        if (soft) listEl.scrollTop = scrollTop;
+      }
+
+      function cardHtml(s) {
+        const chg = cls(s.change_pct);
+        const day = dayChangeText(s);
+        return `<div class="card ${s.symbol === selected ? "active" : ""}" data-symbol="${s.symbol}">
+          <button type="button" class="card-del" data-del="${s.symbol}" title="删除">✕</button>
+          <div>
+            <div><span class="name" data-k="name">${s.name || s.code}</span><span class="code" data-k="code">${s.market} ${s.code}</span></div>
+            <div class="meta" data-k="meta">${s.points} 条记录 · ${s.quote_time || s.recorded_at || "等待行情"}</div>
+            <div class="meta ${day.cls}" data-k="daychg">${day.text}</div>
+            <div data-k="badge">${historyBadge(s.history)}</div>
+            <div data-k="low">${histLowHtml(s)}</div>
+          </div>
+          <div>
+            <div class="px ${chg}" data-k="px">${fmt(s.price)}</div>
+            <div class="chg ${chg}" data-k="chg">${signed(s.change_pct)}%</div>
+          </div>
+        </div>`;
+      }
+
+      function patchCard(el, s) {
+        el.classList.toggle("active", s.symbol === selected);
+        const chg = cls(s.change_pct);
+        const day = dayChangeText(s);
+        setText(el.querySelector('[data-k="name"]'), s.name || s.code);
+        setText(el.querySelector('[data-k="code"]'), `${s.market} ${s.code}`);
+        setText(
+          el.querySelector('[data-k="meta"]'),
+          `${s.points} 条记录 · ${s.quote_time || s.recorded_at || "等待行情"}`
+        );
+        const dayEl = el.querySelector('[data-k="daychg"]');
+        if (dayEl) {
+          dayEl.className = `meta ${day.cls}`;
+          setText(dayEl, day.text, true);
+        }
+        const badge = el.querySelector('[data-k="badge"]');
+        if (badge) badge.innerHTML = historyBadge(s.history);
+        const low = el.querySelector('[data-k="low"]');
+        if (low) low.innerHTML = histLowHtml(s);
+        const px = el.querySelector('[data-k="px"]');
+        if (px) {
+          px.className = `px ${chg}`;
+          setText(px, fmt(s.price), true);
+        }
+        const chgEl = el.querySelector('[data-k="chg"]');
+        if (chgEl) {
+          chgEl.className = `chg ${chg}`;
+          setText(chgEl, `${signed(s.change_pct)}%`, true);
+        }
+        const del = el.querySelector(".card-del");
+        if (del) del.dataset.del = s.symbol;
+      }
+
+      function bindListEvents() {
+        listEl.querySelectorAll(".card").forEach((el) => {
+          el.onclick = () => {
+            if (selected === el.dataset.symbol) return;
+            selected = el.dataset.symbol;
+            renderList({ soft: false });
+            loadHistory();
+          };
+        });
+        listEl.querySelectorAll(".card-del").forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            deleteStock(btn.dataset.del);
+          };
+        });
+      }
+
+      async function fetchHistory(force = false) {
+        if (!selected) return;
+        const s = stocks.find((x) => x.symbol === selected);
+        if (s?.history?.status === "fetching") return;
+        const daysSel = document.getElementById("fetch-days");
+        const days = Number(daysSel?.value || 3650);
+        if (!force && s?.history?.status === "done" && s.history.bars > 0) {
+          if (!confirm(`已有历史数据，要再拉取日线吗？`)) return;
+        }
+        const btn = document.getElementById("fetch-history");
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = "拉取中…";
+        }
+        if (daysSel) daysSel.disabled = true;
+        statusEl.textContent = days >= 3000
+          ? "正在拉取全部可用日线…"
+          : `正在拉取约 ${days} 天日线…`;
+        try {
+          const r = await fetch(`/api/stocks/${encodeURIComponent(selected)}/history/fetch`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ days }),
+          });
+          const data = await r.json();
+          if (!r.ok) throw new Error(data.error || "拉取失败");
+          statusEl.textContent = data.message || "历史数据拉取完成";
+          await loadStocks({ silent: false, reloadDetail: true });
+          await loadHistory();
+        } catch (err) {
+          statusEl.innerHTML = '<span class="err">' + (err.message || "拉取失败") + "</span>";
+          await loadStocks({ silent: false, reloadDetail: true });
+          await loadHistory();
+        } finally {
+          const btn2 = document.getElementById("fetch-history");
+          if (btn2) {
+            btn2.disabled = false;
+            btn2.textContent = "拉取日线历史";
+          }
+          const days2 = document.getElementById("fetch-days");
+          if (days2) days2.disabled = false;
+        }
+      }
+
+      function valOr(v, suffix = "") {
+        if (v == null || v === "") return "--";
+        return v + suffix;
+      }
+
+      function profileHtml(p) {
+        if (!p || p.ok === false) {
+          return `<div class="profile-panel"><div class="meta">${(p && p.error) || "暂无财务/资讯"}</div></div>`;
+        }
+        const c = p.company || {};
+        const v = p.valuation || {};
+        const fins = p.financials || [];
+        const news = p.news || [];
+        const cells = [
+          ["市盈率", valOr(v.pe)],
+          ["市净率", valOr(v.pb)],
+          ["换手率", valOr(v.turnover, "%")],
+          ["总市值", valOr(v.market_cap)],
+          ["流通市值", valOr(v.float_cap)],
+          ["ROE", valOr(v.roe, "%")],
+          ["营收", valOr(v.revenue)],
+          ["营收同比", valOr(v.revenue_yoy, "%")],
+          ["利润同比", valOr(v.profit_yoy, "%")],
+          ["行业", c.industry || "--"],
+        ].map(([k, val]) => `<div class="profile-cell"><div class="k">${k}</div><div class="v">${val}</div></div>`).join("");
+
+        const finRows = fins.map((f) => `
+          <tr>
+            <td>${f.period || f.report_date || "--"}</td>
+            <td>${valOr(f.eps)}</td>
+            <td>${valOr(f.roe, "%")}</td>
+            <td>${valOr(f.revenue)}</td>
+            <td>${valOr(f.revenue_yoy, "%")}</td>
+            <td>${valOr(f.net_profit)}</td>
+            <td>${valOr(f.net_profit_yoy, "%")}</td>
+          </tr>`).join("");
+
+        const newsItems = news.map((n) => `
+          <a class="news-item" href="${n.url || "#"}" target="_blank" rel="noopener noreferrer">
+            <div class="nt">${n.title}</div>
+            <div class="nm">${n.type === "announcement" ? "公告" : "资讯"} · ${n.source || ""} · ${n.date || ""}</div>
+          </a>`).join("") || '<div class="meta">暂无资讯</div>';
+
+        const companyLine = [c.name, c.market, c.chairman ? "董事长 " + c.chairman : "", c.employees ? "员工 " + c.employees : ""]
+          .filter(Boolean).join(" · ");
+
+        return `<div class="profile-panel" id="profile-panel">
+          <h4>
+            <span>财务 / 资讯</span>
+            <span class="meta">${p.fetched_at || ""}</span>
+          </h4>
+          <div class="meta" style="margin-bottom:10px">${companyLine || "公司资料"}</div>
+          <div class="profile-grid">${cells}</div>
+          <div class="meta" style="margin-bottom:6px">关键财务指标</div>
+          <table class="profile-table">
+            <thead><tr><th>报告期</th><th>EPS</th><th>ROE</th><th>营收</th><th>营收同比</th><th>净利</th><th>净利同比</th></tr></thead>
+            <tbody>${finRows || '<tr><td colspan="7">暂无</td></tr>'}</tbody>
+          </table>
+          <div class="meta" style="margin-bottom:6px">公告 / 资讯</div>
+          <div class="news-list">${newsItems}</div>
+          <div class="profile-note">数据来自东方财富公开接口，仅供参考；非投资建议。港股/美股暂不支持。</div>
+        </div>`;
+      }
+
+      async function loadProfile(symbol) {
+        const root = document.getElementById("profile-root");
+        if (!root) return;
+        if (!symbol) {
+          root.innerHTML = "";
+          return;
+        }
+        root.innerHTML = `<div class="profile-panel" id="profile-panel"><div class="meta">财务/资讯加载中…</div></div>`;
+        try {
+          const r = await fetch(`/api/stocks/${encodeURIComponent(symbol)}/profile`);
+          const data = await r.json();
+          root.innerHTML = profileHtml(data);
+        } catch (err) {
+          root.innerHTML = `<div class="profile-panel"><div class="err">财务/资讯加载失败：${err.message || err}</div></div>`;
+        }
+      }
+
+      function dailyPanelHtml(data) {
+        const pills = DAILY_RANGES.map((r) => {
+          const active = r.days === dailyDays ? "active" : "";
+          return `<button type="button" class="${active}" data-daily="${r.days}">${r.label}</button>`;
+        }).join("");
+        if (!data || !data.items || !data.items.length) {
+          return `<div class="daily-panel">
+            <h4><span>逐日涨跌（相对前一交易日）</span>
+              <div class="daily-ranges" id="daily-ranges">${pills}</div>
+            </h4>
+            <div class="meta">暂无日线数据。请先点「拉取日线历史」。</div>
+          </div>`;
+        }
+        const rows = data.items.map((x) => {
+          const c = cls(x.change_pct);
+          const dir = x.dir === "up" ? "涨" : x.dir === "down" ? "跌" : "平";
+          return `<tr>
+            <td>${x.date}</td>
+            <td class="${c}">${dir}</td>
+            <td class="num">${fmt(x.price, 3)}</td>
+            <td class="num ${c}">${signed(x.change_amt, 3)}</td>
+            <td class="num ${c}">${signed(x.change_pct)}%</td>
+            <td class="num">${fmt(x.prev_close, 3)}</td>
+          </tr>`;
+        }).join("");
+        return `<div class="daily-panel">
+          <h4>
+            <span>逐日涨跌（相对前一交易日）</span>
+            <div class="daily-ranges" id="daily-ranges">${pills}</div>
+          </h4>
+          <div class="daily-summary">
+            共 ${data.count} 个交易日　
+            <span class="up">涨 ${data.up}</span>　
+            <span class="down">跌 ${data.down}</span>　
+            平 ${data.flat}
+            <span style="margin-left:8px">${data.note || ""}</span>
+          </div>
+          <div class="daily-wrap">
+            <table class="daily-table">
+              <thead>
+                <tr>
+                  <th>日期</th><th>方向</th><th>收盘</th><th>涨跌额</th><th>涨跌幅</th><th>前收</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+        </div>`;
+      }
+
+      async function loadDailyChanges(symbol) {
+        const root = document.getElementById("daily-root");
+        if (!root) return;
+        if (!symbol) {
+          root.innerHTML = "";
+          return;
+        }
+        root.innerHTML = `<div class="daily-panel"><div class="meta">逐日涨跌加载中…</div></div>`;
+        try {
+          const r = await fetch(
+            `/api/stocks/${encodeURIComponent(symbol)}/daily-changes?days=${dailyDays}`
+          );
+          const data = await r.json();
+          if (!r.ok) throw new Error(data.error || "加载失败");
+          root.innerHTML = dailyPanelHtml(data);
+          root.querySelectorAll("[data-daily]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const d = Number(btn.dataset.daily);
+              if (d === dailyDays) return;
+              dailyDays = d;
+              localStorage.setItem("stockwatch.dailyDays", String(dailyDays));
+              loadDailyChanges(symbol);
+            });
+          });
+        } catch (err) {
+          root.innerHTML = `<div class="daily-panel"><div class="err">逐日涨跌加载失败：${err.message || err}</div></div>`;
+        }
+      }
+
+      async function loadHistory() {
+        if (!selected) return;
+        const s = stocks.find((x) => x.symbol === selected);
+        const prevDays = document.getElementById("fetch-days")?.value || "3650";
+        titleEl.textContent = s ? `${s.name}  ${s.market}${s.code}` : selected;
+        const L = getLow(s);
+        const lowLine = L
+          ? `　${L.label}低 ${fmt(L.price)}${L.at ? "（" + L.at + "）" : ""}　${L.label}高 ${fmt(L.high)}${L.high_at ? "（" + L.high_at + "）" : ""}`
+          : "　区间低/高 --";
+        const day = s ? dayChangeText(s) : { text: "", cls: "flat" };
+        subtitleEl.innerHTML = s
+          ? `最新 <strong class="${cls(s.change_pct)}" data-lastpx>${fmt(s.price)}</strong>
+            　<span class="${day.cls}" data-daychg>${day.text}</span>${lowLine}　${historyBadge(s.history)}
+             <div class="chart-actions">
+               <select class="days" id="fetch-days" title="拉取日线时长">
+                 <option value="365">近 1 年</option>
+                 <option value="1095">近 3 年</option>
+                 <option value="1825">近 5 年</option>
+                 <option value="3650">近 10 年</option>
+                 <option value="10000">全部可用</option>
+               </select>
+               <button type="button" class="fetch" id="fetch-history">拉取日线历史</button>
+               <button class="danger" id="del">停止并删除记录</button>
+             </div>
+             ${lowPanelHtml(s)}
+             ${historyPanel(s.history, s.points)}`
+          : "";
+        bindLowControls();
+        loadProfile(selected);
+        loadDailyChanges(selected);
+        const daysSel = document.getElementById("fetch-days");
+        if (daysSel) {
+          daysSel.value = ["365","1095","1825","3650","10000"].includes(prevDays) ? prevDays : "3650";
+          daysSel.disabled = s?.history?.status === "fetching";
+        }
+        const fetchBtn = document.getElementById("fetch-history");
+        if (fetchBtn) {
+          fetchBtn.disabled = s?.history?.status === "fetching";
+          fetchBtn.textContent = s?.history?.status === "fetching" ? "拉取中…" : "拉取日线历史";
+          fetchBtn.onclick = (e) => {
+            e.stopPropagation();
+            fetchHistory(false);
+          };
+        }
+        const del = document.getElementById("del");
+        if (del) {
+          del.onclick = async (e) => {
+            e.stopPropagation();
+            if (!confirm("删除这只股票及其全部历史记录？")) return;
+            await fetch("/api/stocks/" + encodeURIComponent(selected), { method: "DELETE" });
+            selected = null;
+            await loadStocks();
+          };
+        }
+        const r = await fetch(`/api/stocks/${encodeURIComponent(selected)}/history?hours=${hours}`);
+        const data = await r.json();
+        const pts = data.points || [];
+        const interval = data.interval || (hours >= 24 * 7 ? "1d" : "tick");
+        const labels = pts.map((p) =>
+          interval === "1d" || hours >= 24 * 90 ? p.t.slice(0, 10) : p.t.slice(5, 16)
+        );
+        const values = pts.map((p) => p.price);
+        const times = pts.map((p) => p.t);
+        const ctx = document.getElementById("chart");
+        if (chart) chart.destroy();
+        chart = new Chart(ctx, {
+          type: "line",
+          data: {
+            labels,
+            datasets: [{
+              label: "价格",
+              data: values,
+              borderColor: "#3b82f6",
+              backgroundColor: "rgba(59,130,246,0.12)",
+              fill: true,
+              tension: 0.2,
+              pointRadius: 0,
+              pointHoverRadius: 5,
+              pointHitRadius: 12,
+              borderWidth: 1.5,
+            }],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            interaction: {
+              mode: "index",
+              intersect: false,
+              axis: "x",
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                enabled: true,
+                displayColors: false,
+                backgroundColor: "rgba(22, 27, 34, 0.94)",
+                titleColor: "#e6edf3",
+                bodyColor: "#93c5fd",
+                borderColor: "#2b3340",
+                borderWidth: 1,
+                padding: 10,
+                caretPadding: 8,
+                callbacks: {
+                  title(items) {
+                    const i = items[0]?.dataIndex;
+                    return times[i] || items[0]?.label || "";
+                  },
+                  label(item) {
+                    const v = item.parsed.y;
+                    const i = item.dataIndex;
+                    const prev = i > 0 ? values[i - 1] : null;
+                    let extra = "";
+                    if (prev != null && prev !== 0 && v != null) {
+                      const d = v - prev;
+                      const pct = (d / prev) * 100;
+                      extra = `  ${d >= 0 ? "+" : ""}${d.toFixed(3)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)`;
+                    }
+                    return `价格  ${v == null ? "--" : Number(v).toFixed(3)}${extra}`;
+                  },
+                },
+              },
+            },
+            scales: {
+              x: {
+                ticks: { color: "#8b9bb0", maxTicksLimit: 8 },
+                grid: { color: "#222833" },
+              },
+              y: {
+                ticks: {
+                  color: "#8b9bb0",
+                  callback(v) {
+                    return Number(v).toFixed(2);
+                  },
+                },
+                grid: { color: "#222833" },
+              },
+            },
+          },
+        });
+        if (!pts.length) subtitleEl.insertAdjacentHTML("beforeend", '<div class="hint">已加入观察，等待第一次记价。</div>');
+      }
+
+      document.getElementById("add-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const input = document.getElementById("symbol");
+        const symbol = input.value.trim();
+        if (!symbol) return;
+        const r = await fetch("/api/stocks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ symbol }),
+        });
+        const data = await r.json();
+        if (!r.ok) {
+          statusEl.innerHTML = '<span class="err">' + (data.error || "添加失败") + "</span>";
+          return;
+        }
+        input.value = "";
+        selected = data.stock.symbol;
+        await loadStocks({ silent: false, reloadDetail: true });
+      });
+
+      document.getElementById("ranges").addEventListener("click", (e) => {
+        const btn = e.target.closest("button");
+        if (!btn) return;
+        hours = Number(btn.dataset.h);
+        document.querySelectorAll("#ranges button").forEach((b) => b.classList.toggle("active", b === btn));
+        loadHistory();
+      });
+
+      loadStocks({ silent: false });
+      setInterval(() => loadStocks({ silent: true }), 15000);
+    </script>
+  </body>
+</html>

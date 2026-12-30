@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>持仓盈亏 · 股票盯盘</title>
+    <style>
+      :root {
+        --bg: #0e1116;
+        --panel: #161b22;
+        --line: #2b3340;
+        --text: #e6edf3;
+        --muted: #8b9bb0;
+        --up: #ef4444;
+        --down: #22c55e;
+        --accent: #3b82f6;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif; }
+      header {
+        display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+        padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+      }
+      .brand { font-size: 18px; font-weight: 650; }
+      .brand span { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 8px; }
+      nav { display: flex; gap: 8px; }
+      nav a {
+        color: var(--muted); text-decoration: none; font-size: 13px;
+        padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line);
+      }
+      nav a:hover { color: var(--text); border-color: #3d4a5c; }
+      nav a.active { color: #fff; background: var(--accent); border-color: var(--accent); }
+      .spacer { flex: 1; }
+      .meta { color: var(--muted); font-size: 12px; }
+      button {
+        background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+        padding: 9px 14px; cursor: pointer; font-size: 14px;
+      }
+      button.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+      button.danger { background: transparent; color: #f87171; border: 1px solid #3a2020; padding: 5px 10px; font-size: 12px; }
+      main { padding: 18px 20px 40px; max-width: 1200px; margin: 0 auto; }
+      .summary {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px;
+        margin-bottom: 18px;
+      }
+      .sum-card {
+        background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+      }
+      .sum-card .lbl { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+      .sum-card .val { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+      .up { color: var(--up); }
+      .down { color: var(--down); }
+      .flat { color: var(--muted); }
+      .panel {
+        background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+        padding: 16px; margin-bottom: 16px;
+      }
+      .panel h2 { margin: 0 0 14px; font-size: 15px; font-weight: 650; }
+      form.grid {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; align-items: end;
+      }
+      label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+      input, select {
+        background: #0e1116; color: var(--text); border: 1px solid var(--line);
+        border-radius: 8px; padding: 9px 12px; font-size: 14px;
+      }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th, td { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: left; font-variant-numeric: tabular-nums; }
+      th { color: var(--muted); font-weight: 500; font-size: 12px; }
+      td.r, th.r { text-align: right; }
+      .tag {
+        display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      }
+      .tag.buy { color: var(--up); background: rgba(239,68,68,0.12); }
+      .tag.sell { color: var(--down); background: rgba(34,197,94,0.12); }
+      .empty { color: var(--muted); padding: 24px 8px; text-align: center; }
+      .err { color: #f87171; font-size: 13px; margin-top: 8px; }
+      .toast {
+        position: fixed; right: 16px; bottom: 16px; background: #1c2330; border: 1px solid var(--line);
+        padding: 10px 14px; border-radius: 10px; font-size: 13px; display: none; z-index: 20;
+      }
+      .sub { color: var(--muted); font-size: 11px; }
+    </style>
+  <script src="/auth.js"></script>
+</head>
+  <body>
+    <header>
+      <div class="brand">持仓盈亏<span>记下买入，对照现价看赚赔</span></div>
+      <nav>
+        <a href="/">盯盘</a>
+        <a href="/rank.html">涨跌榜</a>
+        <a class="active" href="/trades.html">持仓盈亏</a>
+        <a href="/signals.html">策略信号</a>
+      </nav>
+      <div class="spacer"></div>
+      <div class="meta" id="status">加载中…</div>
+      <button type="button" class="ghost" id="btn-refresh">刷新</button>
+    </header>
+    <main>
+      <div class="summary" id="summary"></div>
+
+      <section class="panel">
+        <h2>登记买卖</h2>
+        <form class="grid" id="form-trade">
+          <label>股票代码
+            <input name="symbol" placeholder="如 600519 / 00700 / AAPL" required />
+          </label>
+          <label>方向
+            <select name="side">
+              <option value="buy">买入</option>
+              <option value="sell">卖出</option>
+            </select>
+          </label>
+          <label>数量（股）
+            <input name="quantity" type="number" min="0.01" step="any" placeholder="100" required />
+          </label>
+          <label>成交价
+            <input name="price" type="number" min="0.001" step="any" placeholder="单价" required />
+          </label>
+          <label>成交日期
+            <input name="trade_date" type="date" required />
+          </label>
+          <label>备注
+            <input name="note" placeholder="可选" />
+          </label>
+          <button type="submit">保存记录</button>
+        </form>
+        <div class="err" id="form-err" hidden></div>
+      </section>
+
+      <section class="panel">
+        <h2>当前持仓</h2>
+        <div id="positions"></div>
+      </section>
+
+      <section class="panel">
+        <h2>成交明细</h2>
+        <div id="trades"></div>
+      </section>
+    </main>
+    <div class="toast" id="toast"></div>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const fmt = (n, d = 2) => (n == null || Number.isNaN(n) ? "—" : Number(n).toLocaleString("zh-CN", { minimumFractionDigits: d, maximumFractionDigits: d }));
+      const cls = (n) => (n == null ? "flat" : n > 0 ? "up" : n < 0 ? "down" : "flat");
+      const signed = (n, d = 2) => (n == null ? "—" : (n > 0 ? "+" : "") + fmt(n, d));
+
+      function toast(msg) {
+        const el = $("toast");
+        el.textContent = msg;
+        el.style.display = "block";
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => (el.style.display = "none"), 2200);
+      }
+
+      function todayStr() {
+        const d = new Date();
+        const p = (n) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+      }
+
+      function renderSummary(s) {
+        $("summary").innerHTML = `
+          <div class="sum-card"><div class="lbl">持仓只数</div><div class="val">${s.positions || 0}</div></div>
+          <div class="sum-card"><div class="lbl">持仓成本</div><div class="val">${fmt(s.cost_amount)}</div></div>
+          <div class="sum-card"><div class="lbl">持仓市值</div><div class="val">${fmt(s.market_value)}</div></div>
+          <div class="sum-card"><div class="lbl">浮动盈亏</div><div class="val ${cls(s.unrealized_pnl)}">${signed(s.unrealized_pnl)}</div></div>
+          <div class="sum-card"><div class="lbl">已实现盈亏</div><div class="val ${cls(s.realized_pnl)}">${signed(s.realized_pnl)}</div></div>
+          <div class="sum-card"><div class="lbl">合计盈亏</div><div class="val ${cls(s.total_pnl)}">${signed(s.total_pnl)}${s.total_pnl_pct != null ? `<div class="sub">${signed(s.total_pnl_pct)}%</div>` : ""}</div></div>
+        `;
+      }
+
+      function renderPositions(list) {
+        const open = (list || []).filter((p) => p.open);
+        if (!open.length) {
+          $("positions").innerHTML = `<div class="empty">还没有持仓。在上方登记一笔买入即可。</div>`;
+          return;
+        }
+        $("positions").innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>名称</th><th>代码</th><th class="r">数量</th><th class="r">成本价</th>
+                <th class="r">现价</th><th class="r">市值</th><th class="r">浮动盈亏</th><th class="r">盈亏%</th><th>首次买入</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${open.map((p) => `
+                <tr>
+                  <td>${p.name || "—"}</td>
+                  <td>${p.code}<div class="sub">${p.market || ""}</div></td>
+                  <td class="r">${fmt(p.quantity, 0)}</td>
+                  <td class="r">${fmt(p.avg_cost, 3)}</td>
+                  <td class="r">${fmt(p.current_price, 3)}</td>
+                  <td class="r">${fmt(p.market_value)}</td>
+                  <td class="r ${cls(p.unrealized_pnl)}">${signed(p.unrealized_pnl)}</td>
+                  <td class="r ${cls(p.unrealized_pct)}">${signed(p.unrealized_pct)}%</td>
+                  <td>${p.first_buy || "—"}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>`;
+      }
+
+      function renderTrades(list) {
+        if (!list || !list.length) {
+          $("trades").innerHTML = `<div class="empty">暂无成交记录</div>`;
+          return;
+        }
+        $("trades").innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>日期</th><th>方向</th><th>名称</th><th>代码</th>
+                <th class="r">数量</th><th class="r">价格</th><th class="r">金额</th><th>备注</th><th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.map((t) => `
+                <tr>
+                  <td>${t.trade_date}</td>
+                  <td><span class="tag ${t.side}">${t.side === "buy" ? "买入" : "卖出"}</span></td>
+                  <td>${t.name || "—"}</td>
+                  <td>${t.code}</td>
+                  <td class="r">${fmt(t.quantity, 0)}</td>
+                  <td class="r">${fmt(t.price, 3)}</td>
+                  <td class="r">${fmt(t.amount)}</td>
+                  <td>${t.note || ""}</td>
+                  <td class="r"><button type="button" class="danger" data-del="${t.id}">删除</button></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>`;
+      }
+
+      async function loadAll() {
+        $("status").textContent = "刷新中…";
+        try {
+          const [pRes, tRes] = await Promise.all([
+            fetch("/api/portfolio"),
+            fetch("/api/trades"),
+          ]);
+          const portfolio = await pRes.json();
+          const trades = await tRes.json();
+          if (!pRes.ok) throw new Error(portfolio.error || "持仓加载失败");
+          if (!tRes.ok) throw new Error(trades.error || "明细加载失败");
+          renderSummary(portfolio.summary || {});
+          renderPositions(portfolio.positions || []);
+          renderTrades(trades.trades || []);
+          $("status").textContent = `更新于 ${portfolio.time || ""}`;
+        } catch (err) {
+          $("status").textContent = "加载失败";
+          toast(err.message || String(err));
+        }
+      }
+
+      $("form-trade").trade_date.value = todayStr();
+
+      $("form-trade").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const body = Object.fromEntries(fd.entries());
+        body.quantity = Number(body.quantity);
+        body.price = Number(body.price);
+        $("form-err").hidden = true;
+        try {
+          const r = await fetch("/api/trades", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          const data = await r.json();
+          if (!r.ok || !data.ok) throw new Error(data.error || "保存失败");
+          toast(`已记录 ${data.trade?.name || body.symbol}`);
+          e.target.reset();
+          e.target.trade_date.value = todayStr();
+          e.target.side.value = "buy";
+          await loadAll();
+        } catch (err) {
+          $("form-err").hidden = false;
+          $("form-err").textContent = err.message || String(err);
+        }
+      });
+
+      $("trades").addEventListener("click", async (e) => {
+        const btn = e.target.closest("[data-del]");
+        if (!btn) return;
+        if (!confirm("删除这条成交记录？")) return;
+        const id = btn.getAttribute("data-del");
+        const r = await fetch(`/api/trades/${id}`, { method: "DELETE" });
+        const data = await r.json();
+        if (!r.ok) {
+          toast(data.error || "删除失败");
+          return;
+        }
+        toast("已删除");
+        await loadAll();
+      });
+
+      $("btn-refresh").addEventListener("click", loadAll);
+      loadAll();
+      setInterval(loadAll, 60000);
+    </script>
+  </body>
+</html>

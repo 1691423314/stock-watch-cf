@@ -1,0 +1,18 @@
+# 持续采集 Cron Worker（与 Pages 项目分开部署，共用同一个 D1）
+# 部署: cd cron-worker && wrangler deploy
+name = "stock-watch-cron"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["* * * * *"] # 每分钟；Worker 内部跳过非交易时段
+
+[[d1_databases]]
+binding = "DB"
+database_name = "stock-watch-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID" # 与根目录 wrangler.toml 填同一个
+
+[vars]
+SIGNAL_INITIAL_CASH = "10000"
+
+# 可选密钥: wrangler secret put CRON_TOKEN（手动 POST /run 触发用）
